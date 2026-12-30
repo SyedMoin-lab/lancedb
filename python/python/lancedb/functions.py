@@ -2635,6 +2635,10 @@ def _is_vectorized_callable(function: Callable[..., Any], *, method: bool) -> bo
 _DECORATOR_NAMES = frozenset({"function", "udf"})
 
 
+# The type of a function that `functools.lru_cache` or `functools.cache` wraps.
+_CACHED_FUNCTION_TYPE = type(functools.lru_cache(lambda: None))
+
+
 def _is_function_decorator(node: ast.expr) -> bool:
     if isinstance(node, ast.Call):
         node = node.func
@@ -3654,7 +3658,7 @@ def _is_self_reference(target: Any, namespace: Mapping[str, Any], name: str) -> 
     if name != target.__name__:
         return False
     bound = namespace.get(name, target)
-    if bound is target:
+    if bound is target or _cached_function(bound) is target:
         return True
     # The decorator's own result is the one wrapper known to behave like
     # `target`; any other binding may differ from the packaged definition.
@@ -3742,6 +3746,33 @@ def _constraint_arguments(value: Any) -> dict[str, Any]:
             if field.init
         }
     return dict(vars(value))
+
+
+def _is_cache_decorator(node: ast.expr, namespace: Mapping[str, Any]) -> bool:
+    """Whether a decorator is `functools.lru_cache` or `functools.cache`."""
+    if isinstance(node, ast.Call):
+        node = node.func
+    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+        target = getattr(namespace.get(node.value.id), node.attr, None)
+    else:
+        target = namespace.get(node.id) if isinstance(node, ast.Name) else None
+    return target is functools.lru_cache or target is functools.cache
+
+
+def _cached_function(value: Any) -> Optional[Callable[..., Any]]:
+    """The function of `__main__` that `value` caches, if the source of that
+    function has the cache decorator. The source then rebuilds the cache too."""
+    if type(value) is not _CACHED_FUNCTION_TYPE:
+        return None
+    cached = value.__wrapped__
+    if not inspect.isfunction(cached) or cached.__module__ != "__main__":
+        return None
+    if "<" in cached.__qualname__:  # A lambda or a nested definition.
+        return None
+    decorators = _definition_node(cached, entry=False).decorator_list
+    if any(_is_cache_decorator(node, cached.__globals__) for node in decorators):
+        return cached
+    return None
 
 
 def _packaged_by_source(value: Any) -> bool:
@@ -4070,6 +4101,7 @@ class _SourcePackager:
                 self._definitions.append(source)
                 self._defined.add(name)
             return
+        value = _cached_function(value) or value
         if _packaged_by_source(value):
             if value.__name__ != name:
                 raise ValueError(
@@ -5648,7 +5680,9 @@ def function(
       schemas; and NumPy arrays and scalars of ``bool``, integer,
       ``float16``, ``float32``, and ``float64`` dtypes;
     - functions and classes defined in ``__main__``, such as notebook cells,
-      are packaged by source, together with what they reference;
+      are packaged by source, together with what they reference. A helper
+      decorated with ``functools.lru_cache`` or ``functools.cache`` stays
+      cached, and every worker process starts with an empty cache;
     - modules and packages listed in ``code`` are shipped as Python source and
       imported normally, so helpers shared by several Functions live in one
       place.

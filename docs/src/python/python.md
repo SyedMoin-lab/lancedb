@@ -689,7 +689,9 @@ For other restricted uses, move the code into an importable helper module and
 ship it with `code=`, or install its package with `pip=` or `conda=`. Imported
 helpers keep their own namespace; the packager does not scan their bodies.
 Helpers defined in `__main__` are copied by source and have the same
-restrictions as the Function.
+restrictions as the Function. A helper decorated with `functools.lru_cache` or
+`functools.cache` stays cached, and every worker process starts with an empty
+cache.
 
 For example, put this helper in `native_diagnostics/__init__.py`:
 

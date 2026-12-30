@@ -3092,6 +3092,55 @@ def packaged_result(result, value):
 
 
 @pytest.mark.parametrize(
+    "helper, factor",
+    [
+        ("@functools.lru_cache\ndef load():\n    return object()", None),
+        ("@functools.lru_cache()\ndef load():\n    return object()", None),
+        ("@functools.cache\ndef load():\n    return object()", None),
+        (
+            "from functools import lru_cache as memo\nSIZE = 4\n\n"
+            "@memo(maxsize=SIZE)\ndef load():\n    return object()",
+            None,
+        ),
+        (
+            "@functools.lru_cache(maxsize=None)\ndef load(depth=3):\n"
+            "    return depth and 1 + load(depth - 1)",
+            "load()",
+        ),
+    ],
+    ids=["bare", "called", "cache", "alias", "recursive"],
+)
+def test_notebook_cached_helpers_travel_by_source(helper, factor):
+    """A helper that loads a model once stays cached on the worker."""
+    factor = factor or "(3 if load() is load() else 0)"
+    result = run_notebook(*notebook_function([helper], factor))
+    assert packaged_result(result, 2) == 6
+
+
+def test_notebook_cached_helper_keeps_its_name():
+    helper = "@functools.cache\ndef load():\n    return 3\n\nfactor = load"
+    result = run_notebook(*notebook_function([helper], "factor()"))
+    assert result.returncode != 0
+    assert "must be referenced by its own name, not 'factor'" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "helper",
+    [
+        "def load():\n    return 3\n\nload = functools.lru_cache(load)",
+        "def load():\n    return 3\n\nload = functools.lru_cache(maxsize=1)(load)",
+        "load = functools.lru_cache(lambda: 3)",
+    ],
+    ids=["bare", "called", "lambda"],
+)
+def test_notebook_helpers_cached_by_assignment_are_rejected(helper):
+    """Packaging the source of these helpers would lose the cache or the name."""
+    result = run_notebook(*notebook_function([helper], "load()"))
+    assert result.returncode != 0
+    assert "unsupported global value of type _lru_cache_wrapper" in result.stderr
+
+
+@pytest.mark.parametrize(
     "settings, factor",
     [
         ("@dataclass\nclass Settings:\n    factor: int", "Settings(3).factor"),
