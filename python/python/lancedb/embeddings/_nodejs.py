@@ -8,7 +8,12 @@ from typing import Dict, Optional
 # Python names of the options that the built-in functions of Node.js store. None
 # marks an option that Python can leave out without changing a vector.
 _NODE_OPTIONS: Dict[str, Dict[str, Optional[str]]] = {
-    "openai": {"model": "name", "apiKey": "api_key"},
+    "openai": {
+        "model": "name",
+        "apiKey": "api_key",
+        "dimensions": "dim",
+        "baseUrl": "base_url",
+    },
     # Python takes the vector size from the model.
     "huggingface": {"model": "name", "ndims": None},
     # Python takes the key from VOYAGE_API_KEY.

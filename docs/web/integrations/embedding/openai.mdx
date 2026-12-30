@@ -60,3 +60,28 @@ Use `base_url` for an Azure gateway or a deployment-scoped API base. With a
 deployment-scoped URL, its path selects the deployment. When reopening a
 table in a new process, [approve the saved endpoint](/embedding#trusting-remote-code-and-custom-endpoints)
 before computing embeddings.
+
+{/*
+Draft for the Node.js release with the OpenAI `dimensions` and `baseUrl` options.
+
+## TypeScript options {#typescript-options}
+
+| Option | Type | Default Value | Description |
+|---|---|---|---|
+| `model` | `string` | `"text-embedding-ada-002"` | The name of the model. |
+| `dimensions` | `number` | Model default | Size of the vectors, sent as `dimensions` with each request. The `text-embedding-3` models can shorten their vectors to it. Required for other models, for example one behind `baseUrl`, where it is the model's embedding dimension. |
+| `baseUrl` | `string` | `OPENAI_BASE_URL`, then OpenAI | Base URL of a service with an OpenAI-compatible API. |
+
+```typescript
+import { embedding } from "@lancedb/lancedb";
+
+const openai = embedding.getRegistry().get("openai")!.create({
+  model: "text-embedding-3-large",
+  dimensions: 1024,
+});
+```
+
+When you reopen a table whose function uses `baseUrl` in a new process,
+[approve the saved endpoint](/embedding#trusting-remote-code-and-custom-endpoints)
+before computing embeddings.
+*/}

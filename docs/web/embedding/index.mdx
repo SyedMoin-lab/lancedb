@@ -107,7 +107,7 @@ to `OpenAIEmbeddingFunction::new_with_model` in Rust.
 | Device | Provider-specific, for example `device="cuda"` | Provider-specific | Provider-specific |
 
 Python can use a table whose embedding function was set in TypeScript, if it can compute the same vectors. For
-the built-in functions it uses the stored model, and for OpenAI also the stored API key. VoyageAI always reads
+the built-in functions it uses the stored model, and for OpenAI also the other stored options. VoyageAI always reads
 `VOYAGE_API_KEY`. Text search and rows without vectors raise an error if the table uses `outputDimension`,
 `truncation`, `baseUrl`, a multimodal model or a `$var:` model for VoyageAI, or `tokenizer` or `tokenizerOptions`
 for Hugging Face. Pass vectors yourself for such a table, and for a Hugging Face model that has no PyTorch

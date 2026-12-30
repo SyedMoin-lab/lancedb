@@ -7,9 +7,11 @@ jest.mock("openai", () =>
   jest.fn().mockImplementation(() => ({ embeddings: { create } })),
 );
 
+import OpenAI from "openai";
 import * as tmp from "tmp";
 import { connect, embedding } from "../lancedb";
 import { Utf8 } from "../lancedb/arrow";
+import { UntrustedEmbeddingConfigError } from "../lancedb/embedding/embedding_function";
 import { OpenAIEmbeddingFunction } from "../lancedb/embedding/openai";
 import { getRegistry } from "../lancedb/embedding/registry";
 
@@ -64,6 +66,109 @@ describe("OpenAIEmbeddingFunction", () => {
     ]);
     expect(create.mock.calls[1][0].input).toEqual(["last"]);
     expect(embeddings.slice(-3)).toEqual([[49], null, [0]]);
+  });
+
+  it("requests the configured dimensions from a custom baseUrl", async () => {
+    getRegistry().setVar("openai_api_key", "sk-test");
+    const func = new OpenAIEmbeddingFunction({
+      apiKey: "$var:openai_api_key",
+      model: "nomic-embed-text",
+      dimensions: 3,
+      baseUrl: "http://localhost:11434/v1",
+    });
+    create.mockImplementation(async ({ dimensions }) => ({
+      data: [{ embedding: new Array<number>(dimensions).fill(0.5) }],
+    }));
+
+    expect(func.ndims()).toBe(3);
+    expect(await func.computeSourceEmbeddings(["a"])).toEqual([
+      [0.5, 0.5, 0.5],
+    ]);
+    expect(await func.computeQueryEmbeddings("b")).toEqual([0.5, 0.5, 0.5]);
+    expect(OpenAI).toHaveBeenLastCalledWith({
+      apiKey: "sk-test",
+      baseURL: "http://localhost:11434/v1",
+    });
+  });
+
+  it("uses the default size of a model without dimensions", async () => {
+    getRegistry().setVar("openai_api_key", "sk-test");
+    const apiKey = "$var:openai_api_key";
+    const large = { apiKey, model: "text-embedding-3-large" };
+
+    expect(new OpenAIEmbeddingFunction(large).ndims()).toBe(3072);
+    expect(
+      new OpenAIEmbeddingFunction({ ...large, dimensions: 1024 }).ndims(),
+    ).toBe(1024);
+    const unknown = new OpenAIEmbeddingFunction({
+      apiKey,
+      model: "nomic-embed-text",
+    });
+    expect(() => unknown.ndims()).toThrow(
+      "Unknown model: nomic-embed-text. Set the dimensions option",
+    );
+  });
+
+  it("rejects invalid dimensions and baseUrl options", () => {
+    getRegistry().setVar("openai_api_key", "sk-test");
+    const create = (options: object) => () =>
+      new OpenAIEmbeddingFunction({
+        apiKey: "$var:openai_api_key",
+        model: "text-embedding-3-small",
+        ...options,
+      });
+
+    for (const dimensions of [0, -1, 1.5, Number.NaN, "256"]) {
+      expect(create({ dimensions })).toThrow(
+        `OpenAI dimensions must be a positive integer, got ${dimensions}`,
+      );
+    }
+    expect(create({ model: undefined, dimensions: 256 })).toThrow(
+      "Model text-embedding-ada-002 does not support dimensions",
+    );
+    expect(create({ baseUrl: 1 })).toThrow("OpenAI baseUrl must be a string");
+  });
+
+  it("asks for approval before a stored baseUrl gets data", async () => {
+    const registry = embedding.getRegistry();
+    registry.setVar("openai_api_key", "sk-test");
+    const model = {
+      apiKey: "$var:openai_api_key",
+      model: "text-embedding-3-small",
+      dimensions: 256,
+      baseUrl: "https://proxy.example.com/v1/",
+    };
+    const metadata = new Map([
+      [
+        "embedding_functions",
+        JSON.stringify([
+          {
+            name: "openai",
+            sourceColumn: "text",
+            vectorColumn: "vector",
+            model,
+          },
+        ]),
+      ],
+    ]);
+
+    const untrusted = await registry.parseFunctions(metadata);
+    await expect(
+      untrusted.get("vector")!.function.computeQueryEmbeddings("a"),
+    ).rejects.toThrow(UntrustedEmbeddingConfigError);
+    expect(create).not.toHaveBeenCalled();
+
+    registry.allowEndpoint("https://proxy.example.com/v1");
+    const trusted = await registry.parseFunctions(metadata);
+    const func = trusted.get("vector")!.function;
+    create.mockResolvedValue({ data: [{ embedding: [1] }] });
+    expect(await func.computeQueryEmbeddings("a")).toEqual([1]);
+    expect(create).toHaveBeenCalledWith({
+      model: "text-embedding-3-small",
+      input: "a",
+      dimensions: 256,
+    });
+    expect(func.toJSON()).toEqual(model);
   });
 
   it("returns null for null texts without sending them", async () => {

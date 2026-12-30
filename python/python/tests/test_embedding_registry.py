@@ -6,7 +6,10 @@ import json
 import lancedb
 import pyarrow as pa
 import pytest
-from lancedb.embeddings.base import TextEmbeddingFunction
+from lancedb.embeddings.base import (
+    TextEmbeddingFunction,
+    UntrustedEmbeddingFunction,
+)
 from lancedb.embeddings.registry import EmbeddingFunctionRegistry, get_registry
 from lancedb.pydantic import LanceModel, Vector
 
@@ -178,6 +181,28 @@ def test_nodejs_openai_options(tmp_path, monkeypatch, options, model, api_key):
 
     function = table.embedding_functions["vector"].function
     assert (function.name, function.api_key) == (model, api_key)
+
+
+def test_nodejs_openai_dimensions_and_base_url(tmp_path, monkeypatch):
+    registry = get_registry()
+    monkeypatch.setattr(registry, "_allowed_endpoints", set())
+    options = {
+        "model": "nomic-embed-text",
+        "dimensions": 2,
+        "baseUrl": "http://localhost:11434/v1",
+    }
+    table = _create_node_table(lancedb.connect(tmp_path), "openai", options)
+
+    function = table.embedding_functions["vector"].function
+    assert isinstance(function, UntrustedEmbeddingFunction)
+
+    registry.allow_endpoint("http://localhost:11434/v1")
+    function = table.embedding_functions["vector"].function
+    assert (function.name, function.ndims(), function.base_url) == (
+        "nomic-embed-text",
+        2,
+        "http://localhost:11434/v1",
+    )
 
 
 @pytest.mark.parametrize(
